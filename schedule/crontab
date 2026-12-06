@@ -1,0 +1,6 @@
+# Bellhaven ownership sync: every day at 06:00 local time.
+# The run only reads the website and the CRM and stores proposals for review.
+# It exits with code 1 if it stops early (website unreadable, location count
+# dropped, CRM unreachable); cron mails that output to MAILTO.
+MAILTO=sales-ops@example.com
+0 6 * * * cd /opt/bellhaven-sync && /usr/local/bin/uv run python -m sync.pipeline >> /var/log/bellhaven-sync.log 2>&1 || tail -n 5 /var/log/bellhaven-sync.log

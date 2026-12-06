@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "bellhaven-sync": {
+      "command": "uv",
+      "args": ["run", "--directory", "/absolute/path/to/bellhaven-sync", "python", "-m", "sync.mcp_server"]
+    }
+  }
+}

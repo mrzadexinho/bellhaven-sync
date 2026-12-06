@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bellhaven ownership review</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  /* Layout: a queue on the left, one proposal in full on the right. Yellow marks what a write would change. */
+  :root {
+    --paper: #F1F4F8; --surface: #FFFFFF; --ink: #16202E; --muted: #586578; --line: #D3DAE4; --soft: #E8EDF3;
+    --note: #FFD84A; --note-ink: #3A2E00; --accent: #1F4FD8; --yes: #1B7447; --no: #B3372F;
+    --display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", sans-serif;
+    --body: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; color: var(--ink); font-family: var(--body); font-size: 15px; line-height: 1.5; min-height: 100vh;
+    background:
+      radial-gradient(900px 520px at 8% -8%, #D9E4FF 0%, transparent 62%),
+      radial-gradient(820px 520px at 102% 4%, #FFE7C2 0%, transparent 58%),
+      radial-gradient(900px 620px at 55% 108%, #DDF3E6 0%, transparent 60%),
+      var(--paper);
+    background-attachment: fixed;
+  }
+  /* Frosted glass: translucent white, blur of what is behind, a light edge. */
+  .glass {
+    background: rgba(255, 255, 255, 0.55);
+    -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5);
+    border: 1px solid rgba(255, 255, 255, 0.75);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 8px 24px rgba(22, 32, 46, 0.08);
+  }
+  a { color: var(--accent); }
+  main { max-width: 1240px; margin: 0 auto; padding: 20px 20px 60px; display: flex; flex-direction: column; gap: 16px; }
+  h1, h2 { font-family: var(--display); margin: 0; line-height: 1.15; text-wrap: balance; }
+  h1 { font-size: 24px; }
+  h2 { font-size: 22px; }
+  h3 { margin: 0; font-family: var(--mono); font-size: 11.5px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  .mono { font-family: var(--mono); font-size: 12.5px; }
+  .muted { color: var(--muted); }
+
+  .top { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-start; justify-content: space-between; }
+  .top > div:first-child { flex: 1 1 280px; min-width: 0; }
+  .top .meta { font-size: 13.5px; color: var(--muted); margin-top: 4px; }
+  .top .meta div { text-wrap: balance; }
+  .tabs { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 5px; border-radius: 14px; width: fit-content; max-width: 100%; }
+  .tabs a { padding: 8px 16px; text-decoration: none; color: var(--muted); border-radius: 10px; font-weight: 500; display: flex; gap: 8px; align-items: center; transition: background 0.15s, color 0.15s; }
+  .tabs a:hover { background: rgba(255, 255, 255, 0.6); color: var(--ink); }
+  .tabs a.on { color: var(--ink); background: #fff; box-shadow: 0 1px 2px rgba(22, 32, 46, 0.12), 0 4px 12px rgba(22, 32, 46, 0.08); }
+  .tabs .count { font-family: var(--mono); font-size: 12px; background: rgba(22, 32, 46, 0.07); border-radius: 99px; padding: 0 8px; }
+  .tabs a.on .count { background: var(--ink); color: #fff; }
+  /* The selected tab sits on a glass pill that slides from the tab that was selected before. */
+  .tabs { position: relative; }
+  .tabs.sliding a { position: relative; z-index: 1; }
+  .tabs.sliding a.on { background: transparent; box-shadow: none; }
+  .tabs .pill {
+    position: absolute; top: 0; left: 0; border-radius: 10px; pointer-events: none; overflow: hidden;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.98) 0%, rgba(255, 255, 255, 0.8) 100%);
+    box-shadow: inset 0 1px 0 #fff, inset 0 -1px 0 rgba(22, 32, 46, 0.04), 0 1px 2px rgba(22, 32, 46, 0.12), 0 6px 16px rgba(22, 32, 46, 0.1);
+  }
+  .tabs .pill.moving { transition: transform 0.46s cubic-bezier(0.3, 1.25, 0.5, 1), width 0.46s cubic-bezier(0.3, 1.25, 0.5, 1), height 0.46s; }
+  .tabs .pill::after {
+    content: ""; position: absolute; inset: 0; opacity: 0;
+    background: linear-gradient(105deg, transparent 30%, rgba(27, 116, 71, 0.12) 46%, rgba(255, 255, 255, 0.9) 50%, rgba(27, 116, 71, 0.08) 54%, transparent 70%);
+    transform: translateX(-100%);
+  }
+  .tabs .pill.moving::after { animation: sheen 0.6s ease-out 0.08s; }
+  @keyframes sheen { 0% { opacity: 1; transform: translateX(-100%); } 100% { opacity: 0; transform: translateX(100%); } }
+
+  .banner { padding: 12px 16px; border-radius: 12px; background: rgba(255, 255, 255, 0.86); border: 1px solid rgba(255, 255, 255, 0.8); box-shadow: 0 8px 24px rgba(22, 32, 46, 0.07); border-left: 5px solid var(--yes); display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
+  .banner.stop { border-left-color: var(--no); }
+  .banner b { font-weight: 600; }
+  .banner .close { margin-left: auto; align-self: center; padding: 0 8px; font-size: 20px; line-height: 1; font-weight: 400; color: var(--muted); background: transparent; border: 0; box-shadow: none; }
+  .banner .close:hover { color: var(--ink); background: transparent; transform: none; }
+  .banner.leaving { opacity: 0; transform: translateY(-6px); transition: opacity 0.35s, transform 0.35s; }
+  /* The result of a decision: shown in the middle, over the blurred page, for a moment. */
+  .veil { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 24px; cursor: pointer;
+    background: rgba(236, 240, 246, 0.4); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); animation: veil-in 0.22s ease-out; }
+  .veil.leaving { opacity: 0; transition: opacity 0.3s; }
+  .veil .banner { position: relative; overflow: hidden; cursor: default; width: 100%; max-width: 540px; flex-direction: column; align-items: flex-start; gap: 8px;
+    padding: 26px 28px 24px; border-radius: 18px; border-left-width: 6px; background: rgba(255, 255, 255, 0.97);
+    box-shadow: 0 30px 70px rgba(22, 32, 46, 0.24), 0 2px 6px rgba(22, 32, 46, 0.08); animation: card-in 0.3s cubic-bezier(0.2, 1.2, 0.4, 1); }
+  .veil .banner .chip { font-size: 13px; padding: 4px 12px; }
+  .veil .banner b { font-family: var(--display); font-size: 21px; line-height: 1.2; }
+  .veil .banner .close { display: none; }
+  .veil .foot { font-size: 12.5px; color: var(--muted); margin-top: 6px; }
+  .veil .clock { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--yes); transform-origin: left; animation: clock 3s linear forwards; }
+  .veil .banner:hover .clock { animation-play-state: paused; opacity: 0.35; }
+  @keyframes veil-in { from { opacity: 0; } }
+  @keyframes card-in { from { opacity: 0; transform: translateY(10px) scale(0.97); } }
+  @keyframes clock { to { transform: scaleX(0); } }
+
+  .chip { display: inline-block; font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; border-radius: 99px; padding: 2px 9px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .chip.rejected, .chip.blocked, .chip.failed, .chip.unconfirmed { border-color: var(--no); color: var(--no); }
+  .chip.applied { border-color: var(--yes); color: var(--yes); }
+
+  /* One color per kind of proposal, used for the group, its rows and the chip. */
+  .t-billing   { --t: #B3372F; --t-bg: #FBEAE8; }
+  .t-parent    { --t: #A4500B; --t-bg: #FCEDDD; }
+  .t-new       { --t: #1F4FD8; --t-bg: #E7EDFD; }
+  .t-duplicate { --t: #6B3FA0; --t-bg: #F1E9F9; }
+  .t-gone      { --t: #47566B; --t-bg: #E6EBF1; }
+  .t-fix       { --t: #0E6B6B; --t-bg: #DFF2F0; }
+  .t-spelling  { --t: #586578; --t-bg: #EEF1F5; }
+  .chip.type { background: var(--t-bg); color: var(--t); border-color: transparent; font-weight: 500; font-size: 11.5px; padding: 3px 10px; }
+
+  .split { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; align-items: start; }
+  .queue { background: rgba(255, 255, 255, 0.82); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border: 1px solid rgba(255, 255, 255, 0.8); box-shadow: 0 8px 24px rgba(22, 32, 46, 0.07); border-radius: 14px; position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow-y: auto; }
+  .queue .group { padding: 8px 14px; display: flex; justify-content: space-between; align-items: center; position: sticky; top: calc(var(--find-h, 1px) - 1px); z-index: 1; background: var(--t-bg); border-bottom: 1px solid var(--line); }
+  .queue .group h3 { color: var(--t); font-weight: 500; }
+  .queue .group .n { font-family: var(--mono); font-size: 12px; color: var(--t); }
+  .queue a { display: grid; grid-template-columns: 10px minmax(0, 1fr); gap: 2px 10px; padding: 10px 14px 10px 10px; text-decoration: none; color: var(--ink); border-bottom: 1px solid var(--soft); border-left: 4px solid transparent; }
+  .queue a:hover { background: var(--paper); }
+  .queue a.on { background: var(--t-bg); border-left-color: var(--t); }
+  .queue .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--t); margin-top: 7px; }
+  .queue .subject { font-weight: 600; display: flex; gap: 8px; justify-content: space-between; align-items: baseline; }
+  .queue .summary { grid-column: 2; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+  .queue .summary .kind { color: var(--t); font-weight: 600; }
+  .queue .subject > :last-child:not(:first-child) { white-space: nowrap; flex: none; }
+  table.compare th[colspan] { padding-top: 16px; }
+  .queue a.on .summary { color: var(--ink); }
+  .queue .hint { padding: 10px 14px; font-size: 12.5px; color: var(--muted); }
+  .find { position: sticky; top: 0; z-index: 2; display: flex; gap: 8px; padding: 10px 12px; background: #fff; border-bottom: 1px solid var(--line); border-radius: 14px 14px 0 0; }
+  .progress + .find { border-radius: 0; }
+  .find input, .find select { font: inherit; font-size: 13.5px; padding: 7px 10px; border: 1px solid rgba(22, 32, 46, 0.14); border-radius: 10px; background: rgba(255, 255, 255, 0.85); color: var(--ink); min-width: 0; }
+  .queue [hidden] { display: none; }
+  .queue .group.fold { cursor: pointer; -webkit-user-select: none; user-select: none; }
+  .queue .group.fold:hover { filter: brightness(0.97); }
+  .queue .group.fold:focus-visible { outline: 2px solid var(--t); outline-offset: -2px; }
+  .queue .group.fold h3 { display: flex; align-items: center; gap: 10px; }
+  .queue .group.fold h3::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); transition: transform 0.15s; }
+  .queue .closed .group.fold h3::before { transform: translateX(-2px) rotate(-45deg); }
+  .queue:not(.filtering) .closed a { display: none; }
+  .queue:not(.filtering) .closed .group { border-bottom-color: var(--soft); }
+  .find input { flex: 1 1 0; }
+  .find select { flex: 0 1 auto; max-width: 48%; }
+  .found { padding: 8px 14px; font-size: 12.5px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 1px solid var(--soft); }
+  .found button { padding: 3px 10px; font-size: 12.5px; font-weight: 500; box-shadow: none; }
+  kbd { font-family: var(--mono); font-size: 11.5px; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; background: var(--paper); }
+
+  .detail { background: rgba(255, 255, 255, 0.86); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border: 1px solid rgba(255, 255, 255, 0.8); box-shadow: 0 8px 24px rgba(22, 32, 46, 0.07); border-radius: 14px; display: flex; flex-direction: column; min-width: 0; }
+  .detail > .body { padding: 22px 26px; display: flex; flex-direction: column; gap: 22px; }
+  .detail header { display: flex; flex-direction: column; gap: 6px; }
+  .detail header .line { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; }
+  .block { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+  .story { margin: 0; font-size: 17px; line-height: 1.5; max-width: 68ch; }
+  .progress { padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+  .progress b { color: var(--ink); font-weight: 600; }
+  .progress .bar { height: 6px; border-radius: 99px; background: rgba(22, 32, 46, 0.08); overflow: hidden; }
+  .progress .bar span { display: block; height: 100%; border-radius: 99px; background: var(--yes); }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--soft); vertical-align: top; }
+  th { font-family: var(--mono); font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); border-bottom-color: var(--line); }
+  td.k { color: var(--muted); white-space: nowrap; }
+  td.num { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
+  td .id { white-space: nowrap; font-size: 12px; }
+  .after { background: var(--note); color: var(--note-ink); padding: 1px 6px; border-radius: 3px; font-weight: 600; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+  .was { color: var(--muted); }
+  td.arrow { color: var(--muted); padding-right: 8px; }
+  td.value { overflow-wrap: anywhere; }
+  tr.differs td.value { font-weight: 600; }
+  .mark { font-family: var(--mono); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; border-radius: 99px; padding: 1px 7px; }
+  td:last-child { padding-right: 0; }
+  .mark.same { color: var(--yes); background: #E3F3EA; }
+  .mark.change { color: var(--note-ink); background: var(--note); }
+  .mark.kept { color: var(--muted); background: rgba(22, 32, 46, 0.07); }
+  .t-details   { --t: #2B5A8A; --t-bg: #E3EEF8; }
+  /* A tick row is a small glass tile: lit when its line will be written, quiet when it will not. */
+  .effects li.pick {
+    grid-template-columns: 24px 120px minmax(0, max-content) 16px minmax(0, 1fr); align-items: center;
+    padding: 10px 14px; border-radius: 12px; cursor: pointer;
+    background: rgba(255, 255, 255, 0.72); border: 1px solid rgba(255, 255, 255, 0.9);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 1px 2px rgba(22, 32, 46, 0.08), 0 4px 12px rgba(22, 32, 46, 0.05);
+    transition: background 0.15s, box-shadow 0.15s, opacity 0.15s;
+  }
+  .effects li.pick:hover { background: rgba(255, 255, 255, 0.92); }
+  .effects li.pick label { cursor: pointer; }
+  .effects li.pick.off { background: rgba(255, 255, 255, 0.3); box-shadow: none; border-color: rgba(22, 32, 46, 0.08); }
+  .effects li.pick.off .after { background: transparent; color: var(--muted); font-weight: 400; text-decoration: line-through; padding: 0; }
+  .effects li.pick.off .arrow, .effects li.pick.off .now .mono { opacity: 0.5; }
+  .effects li.pick.off .was { color: var(--ink); }
+  input.tick {
+    -webkit-appearance: none; appearance: none; margin: 0; width: 22px; height: 22px; border-radius: 7px; cursor: pointer;
+    background: rgba(255, 255, 255, 0.85); border: 1.5px solid rgba(22, 32, 46, 0.25);
+    box-shadow: inset 0 1px 2px rgba(22, 32, 46, 0.08); transition: background 0.15s, border-color 0.15s, box-shadow 0.15s;
+    display: grid; place-content: center;
+  }
+  input.tick::after { content: ""; width: 11px; height: 6px; border-left: 2.5px solid #fff; border-bottom: 2.5px solid #fff; transform: rotate(-45deg) translate(1px, -1px) scale(0); transition: transform 0.12s; }
+  input.tick:checked { background: linear-gradient(180deg, #2A9160 0%, #1B7447 100%); border-color: #1B7447; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 2px 6px rgba(27, 116, 71, 0.35); }
+  input.tick:checked::after { transform: rotate(-45deg) translate(1px, -1px) scale(1); }
+  .effects .whynot { grid-column: 2 / -1; font-size: 13px; color: var(--muted); }
+  /* Name and Run button share one row and one height; the note sits under the name. */
+  .actions { display: grid; grid-template-columns: auto auto; gap: 6px 10px; align-items: stretch; margin-left: auto; }
+  .actions .who { grid-column: 1; grid-row: 1; }
+  .actions .run { grid-column: 2; grid-row: 1; display: flex; }
+  .actions .run button { height: 100%; }
+  .who { display: flex; gap: 8px; align-items: center; padding: 5px 6px 5px 14px; border-radius: 12px; font-size: 13.5px; color: var(--muted); }
+  .who input[type=text] { width: 170px; padding: 6px 10px; font-weight: 600; }
+  .who.missing { box-shadow: 0 0 0 2px var(--no), 0 8px 24px rgba(22, 32, 46, 0.07); }
+  button.quiet { padding: 6px 12px; font-weight: 500; box-shadow: none; }
+  .whonote { grid-column: 1; grid-row: 2; width: 0; min-width: 100%; box-sizing: border-box; padding: 0 14px; font-size: 12px; line-height: 1.35; color: var(--muted); }
+  .result .wide { flex-basis: 100%; color: var(--muted); }
+  @media (prefers-reduced-motion: reduce) { .effects li.pick, input.tick, input.tick::after { transition: none; } }
+  .approve-box.calm { background: #E9F5EE; }
+  .approve-box .only { margin: 0; font-size: 13.5px; color: var(--muted); }
+  .t-match     { --t: #1B7447; --t-bg: #E3F3EA; }
+  .before-after td:nth-child(2) { color: var(--muted); }
+  .approve-box { background: rgba(22, 32, 46, 0.045); border-radius: 12px; padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; }
+  .effects { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 15.5px; }
+  .effects li { display: grid; grid-template-columns: 150px minmax(0, max-content) 16px minmax(0, 1fr); gap: 4px 10px; align-items: baseline; }
+  .effects li.sentence { display: block; }
+  .effects .k, .effects .arrow { color: var(--muted); }
+  .effects .was { color: var(--muted); overflow-wrap: anywhere; }
+  .effects .now { overflow-wrap: anywhere; }
+  details { font-size: 14px; }
+  details summary { cursor: pointer; color: var(--accent); width: fit-content; }
+  table.plain { margin-top: 8px; width: auto; }
+  table.plain td { border: 0; padding: 2px 18px 2px 0; }
+  table.compare { table-layout: fixed; }
+  table.compare col.c-label { width: 150px; }
+  table.compare col.c-mark { width: 124px; }
+  table.compare td { overflow-wrap: anywhere; }
+  table.compare td.m, table.compare th.num { text-align: right; }
+  table.compare th { vertical-align: top; }
+  table.compare th a { display: block; width: fit-content; margin-top: 3px; text-transform: none; letter-spacing: 0; font-family: var(--body); font-size: 13px; }
+  .rule { border: 1px solid var(--line); border-left: 5px solid var(--yes); border-radius: 6px; padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: baseline; }
+  .rule.applies { border-left-color: var(--no); }
+  .rule b { font-weight: 600; }
+  ul.why { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
+
+  .decide { position: sticky; bottom: 12px; margin: 0 12px 12px; border-radius: 14px; padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+  .decide .skip { margin-left: auto; text-decoration: none; font-weight: 500; color: var(--muted); padding: 8px 10px; border-radius: 10px; }
+  .decide .skip:hover { color: var(--ink); background: rgba(255, 255, 255, 0.7); }
+  .decide input[type=text] { flex: 1 1 200px; width: auto; min-width: 160px; }
+  button {
+    font: inherit; font-weight: 600; border-radius: 10px; padding: 9px 18px; cursor: pointer; color: var(--ink);
+    background: rgba(255, 255, 255, 0.6); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.85);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 1px 2px rgba(22, 32, 46, 0.14), 0 6px 16px rgba(22, 32, 46, 0.08);
+    transition: transform 0.12s, box-shadow 0.12s, background 0.12s;
+  }
+  button:hover { background: rgba(255, 255, 255, 0.85); transform: translateY(-1px); }
+  button:active { transform: translateY(0); }
+  button:disabled { opacity: 0.5; cursor: wait; transform: none; }
+  button.approve {
+    color: #fff; border-color: rgba(255, 255, 255, 0.35);
+    background: linear-gradient(180deg, #2A9160 0%, #1B7447 100%);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 1px 2px rgba(22, 32, 46, 0.2), 0 8px 18px rgba(27, 116, 71, 0.3);
+  }
+  button.approve:hover { background: linear-gradient(180deg, #2F9D68 0%, #1E7F4E 100%); }
+  button.reject { color: var(--no); }
+  @media (prefers-reduced-motion: reduce) { .veil, .veil .banner { animation: none; } .veil.leaving { transition: none; } .banner.leaving { transition: none; } button, .tabs a, .tabs .pill.moving, .queue .group.fold h3::before { transition: none; } .tabs .pill.moving::after { animation: none; } button:hover { transform: none; } }
+  button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  input[type=text] { font: inherit; padding: 8px 12px; border: 1px solid rgba(22, 32, 46, 0.14); border-radius: 10px; width: 220px; max-width: 100%; background: rgba(255, 255, 255, 0.8); color: var(--ink); }
+  .result { border-top: 1px solid var(--line); padding: 14px 26px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
+  .card { background: rgba(255, 255, 255, 0.86); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); border: 1px solid rgba(255, 255, 255, 0.8); box-shadow: 0 8px 24px rgba(22, 32, 46, 0.07); border-radius: 14px; padding: 16px 20px; }
+  .empty { color: var(--muted); padding: 36px 22px; }
+
+  @media (max-width: 620px) { .effects li { grid-template-columns: minmax(0, 1fr); } .effects .arrow { display: none; } }
+  @media (max-width: 560px) {
+    .actions { grid-template-columns: minmax(0, 1fr); margin-left: 0; }
+    .actions .run { grid-column: 1; grid-row: 3; }
+  }
+  @media (max-width: 900px) {
+    .split { grid-template-columns: minmax(0, 1fr); }
+    .queue { position: static; max-height: 320px; }
+  }
+</style>
+</head>
+<body>
+<main>
+
+  <div class="top">
+    <div>
+      <h1>Bellhaven ownership review</h1>
+      <div class="meta">
+        <div>
+        {% if last_run %}
+          {% if last_run.ok %}Last run {{ last_run.started_at }} read {{ last_run.location_count }} website locations.{% else %}<span style="color: var(--no)">Last run {{ last_run.started_at }} stopped: {{ last_run.message }}</span>{% endif %}
+        {% else %}No run yet.{% endif %}
+        </div>
+        <div>Nothing is written to the CRM until you approve it.</div>
+      </div>
+    </div>
+    <div class="actions">
+      <form method="post" action="{{ url_for('set_reviewer') }}" class="who glass {{ 'missing' if not reviewer }}">
+        <label for="reviewer-name">Reviewing as</label>
+        <input type="text" id="reviewer-name" name="name" value="{{ reviewer }}" placeholder="Your name" required autocomplete="name" aria-describedby="reviewer-note">
+        <button type="submit" class="quiet">Set</button>
+      </form>
+      <form method="post" action="{{ url_for('run_pipeline') }}" class="run"><button type="submit">Run the pipeline now</button></form>
+      <div class="whonote" id="reviewer-note">Local run, so the name is typed in. In production it would come from company sign-in.</div>
+    </div>
+  </div>
+
+  {% for category, message in get_flashed_messages(with_categories=true) %}
+    <div class="banner {{ category }}" role="status" {{ 'data-fades' if category != 'stop' }}><span>{{ message }}</span><button type="button" class="close" aria-label="Dismiss">×</button></div>
+  {% endfor %}
+
+  {% if not reviewer %}
+    <div class="banner stop" role="status"><b>Set your name before you decide.</b><span>Type it next to “Reviewing as” and press Set. Every decision is recorded under it.</span></div>
+  {% endif %}
+
+  {% if done %}
+    <div class="banner {{ '' if done.status in ('applied', 'rejected') else 'stop' }}" role="status" data-result {{ 'data-fades' if done.status in ('applied', 'rejected') }}>
+      <span class="chip {{ done.status }}">{{ done.status }}</span>
+      <b>{{ done.title }}</b>
+      <span>{{ done.message }}</span>
+      {% for link in done_links %}<a href="{{ crm_link(link.account_id) }}" target="_blank" rel="noopener" title="{{ link.account_id }}">See {{ link.label }} in the CRM</a>{% endfor %}
+      <button type="button" class="close" aria-label="Dismiss">×</button>
+    </div>
+  {% endif %}
+
+  <nav class="tabs glass" aria-label="Views">
+    <a href="{{ url_for('review', view='review') }}" class="{{ 'on' if view == 'review' }}">To review <span class="count">{{ pending|length }}</span></a>
+    <a href="{{ url_for('review', view='decided') }}" class="{{ 'on' if view == 'decided' }}">Decided <span class="count">{{ decided|length }}</span></a>
+    <a href="{{ url_for('review', view='noaction') }}" class="{{ 'on' if view == 'noaction' }}">No action needed <span class="count">{{ matches|length }}</span></a>
+    <a href="{{ url_for('review', view='ledger') }}" class="{{ 'on' if view == 'ledger' }}">Ledger <span class="count">{{ groups|length }}</span></a>
+  </nav>
+
+  {% if view in ('review', 'decided', 'noaction') %}
+    {% if not items %}
+      <div class="card empty">
+        {% if view == 'review' %}Nothing is waiting for review. The CRM agrees with the website on every location the last run read.{% elif view == 'decided' %}No decisions yet.{% else %}Run the pipeline to see the locations that already match.{% endif %}
+      </div>
+    {% else %}
+    <div class="split">
+
+      <nav class="queue" aria-label="Proposals">
+        {% set total = pending|length + decided|length %}
+        {% if view == 'noaction' %}
+        <div class="progress"><span><b>{{ matches|length }}</b> website locations already agree with the CRM</span></div>
+        {% else %}
+        <div class="progress">
+          <span><b>{{ decided|length }} of {{ total }}</b> decided · {{ pending|length }} to go</span>
+          <div class="bar" role="img" aria-label="{{ decided|length }} of {{ total }} decided"><span style="width: {{ (100 * decided|length / total)|round|int if total else 0 }}%"></span></div>
+        </div>
+        {% endif %}
+        <div class="find">
+          <input type="search" id="find" placeholder="Search" title="Name, town, zip or account id" aria-label="Search this list" autocomplete="off">
+          <select id="kind" aria-label="Show one type" hidden></select>
+        </div>
+        <div class="found" id="found" role="status" hidden><span></span><button type="button">Show all</button></div>
+        {% for risk, group in items|groupby('risk') %}
+        <div class="t-{{ type_classes[risk] }}">
+          <div class="group"><h3>{{ risk_labels[risk] }}</h3><span class="n">{{ group|length }}</span></div>
+          {% for p in group %}
+          {% set site = (p.evidence.website if p.evidence else none) or {} %}
+          <a href="{{ url_for('review', view=view, p=p.fingerprint) }}" class="{{ 'on' if selected and p.fingerprint == selected.fingerprint }}" data-kind="{{ risk_labels[risk] }}" data-find="{{ p.account_id }} {{ site.city }} {{ site.state }} {{ site.zip }}">
+            <span class="dot" aria-hidden="true"></span>
+            <div class="subject"><span>{{ p.subject }}</span>{% if view == 'decided' or p.status == 'failed' %}<span class="chip {{ p.status }}">{{ p.status }}</span>{% endif %}</div>
+            <div class="summary">{{ p.summary }}</div>
+          </a>
+          {% endfor %}
+        </div>
+        {% endfor %}
+        <div class="hint"><kbd>J</kbd> next · <kbd>K</kbd> previous · <kbd>/</kbd> find</div>
+      </nav>
+
+      {% set p = selected %}
+      {% set site = p.evidence.website %}
+      {% set crm = p.evidence.crm %}
+      <article class="detail">
+        <div class="body">
+          <header>
+            <div class="line"><span class="chip type t-{{ type_classes[p.risk] }}">{{ risk_labels[p.risk] }}</span>{% if p.status != 'match' %}<span class="mono muted">#{{ p.fingerprint }}</span>{% endif %}</div>
+            <h2>{{ p.subject }}</h2>
+            <p class="story">{{ story(p) }}</p>
+          </header>
+
+          {% if p.status == 'failed' %}
+          <div class="rule applies"><b>The last attempt to write this failed.</b><span>{{ p.message }}</span></div>
+          {% endif %}
+
+          {% if p.status == 'match' %}
+          <section class="approve-box calm">
+            <h3>Nothing to change</h3>
+            <ul class="effects"><li class="sentence">No proposal was made for this location. It is listed so you can see why.</li></ul>
+          </section>
+          {% else %}
+          <section class="approve-box">
+            <h3>{{ 'If you approve' if view == 'review' else 'What was proposed' }}</h3>
+            <ul class="effects">
+              {% for e in effects(p) %}
+                {% if e.text %}
+                <li class="sentence">{{ e.text }}</li>
+                {% else %}
+                {% set pick = p.action == 'update' and view == 'review' %}
+                <li class="{{ 'pick' if pick }}{{ ' off' if pick and e.optional }}">
+                  {% if pick %}<input type="checkbox" class="tick" name="field" value="{{ e.field }}" id="tick-{{ e.field }}" form="approve-form" {{ 'checked' if not e.optional }} aria-label="Apply {{ e.label }}">{% endif %}
+                  <label class="k" {% if pick %}for="tick-{{ e.field }}"{% endif %}>{{ e.label }}</label><span class="was">{{ e.was }}</span><span class="arrow" aria-hidden="true">→</span><span class="now"><span class="after">{{ e.now }}</span>{% if e.id %} <span class="mono muted">{{ e.id }}</span>{% endif %}</span>
+                  {% if e.optional and view == 'review' %}<span class="whynot">Not ticked by default. {{ e.optional }}</span>{% endif %}
+                </li>
+                {% endif %}
+              {% endfor %}
+            </ul>
+            {% if p.action == 'update' and view == 'review' %}
+            <p class="only">Only the ticked lines are written. Untick a line to leave that field as it is; it will not be proposed again unless the facts change.</p>
+            {% elif p.action in ('duplicate', 'flag_gone') %}
+            <p class="only">These lines belong together and are written as one change. Everything else on the account stays as it is.</p>
+            {% endif %}
+            {% if p.new_account %}
+            <details>
+              <summary>Exact fields of the new account</summary>
+              <table class="plain">
+                {% for field, value in p.new_account.items() %}
+                <tr><td class="k">{{ field_labels.get(field, field) }}</td><td>{{ show(field, value) }}</td></tr>
+                {% endfor %}
+              </table>
+            </details>
+            {% endif %}
+          </section>
+          {% endif %}
+
+          {% if crm and p.status != 'match' %}
+          <div class="rule {{ 'applies' if must_preserve(crm) }}">
+            <b>Billing rule</b>
+            <span>Lifetime revenue <b>{{ crm.lifetime_revenue|money }}</b></span>
+            <span>Outstanding AR <b>{{ crm.outstanding_ar|money }}</b></span>
+            <span>{% if must_preserve(crm) %}Applies. This account must not be moved or closed.{% else %}Does not apply. Both must be above zero.{% endif %}</span>
+          </div>
+          {% endif %}
+
+          <section class="block">
+            <h3>Website and CRM, side by side</h3>
+            <div class="scroll"><table class="compare">
+              <colgroup><col class="c-label"><col><col><col class="c-mark"></colgroup>
+              <tr>
+                <th></th>
+                <th>Website{% if site %}<a href="{{ site.url }}" target="_blank" rel="noopener">open page</a>{% endif %}</th>
+                <th>CRM account{% if crm %}<a href="{{ crm_link(crm.account_id) }}" target="_blank" rel="noopener">{{ crm.account_id }}</a>{% endif %}</th>
+                <th></th>
+              </tr>
+              {% for row in evidence_rows(p) %}
+              <tr{% if row.fields %} data-fields="{{ row.fields|join(' ') }}"{% endif %}>
+                <td class="k">{{ row.label }}</td>
+                <td>{{ row.website if row.website is not none else ('Not on the website' if row.label == 'Name' else '—') }}</td>
+                <td>{{ row.crm if row.crm is not none else ('No account' if row.label == 'Name' else '—') }}</td>
+                <td class="m">{% if row.state != 'none' %}<span class="mark {{ row.state }}">{{ {'same': 'same', 'change': 'will change', 'kept': 'differs · kept'}[row.state] }}</span>{% endif %}</td>
+              </tr>
+              {% endfor %}
+              {% if crm %}<tr><td class="k">Status</td><td>—</td><td>{{ crm.status }}</td><td></td></tr>{% endif %}
+            </table></div>
+          </section>
+
+          <section class="block">
+            <h3>Why</h3>
+            <ul class="why">{% for reason in p.reasons %}<li>{{ reason }}</li>{% endfor %}</ul>
+          </section>
+
+          {% if p.evidence.related %}
+          <section class="block">
+            <h3>Other accounts looked at</h3>
+            <div class="scroll"><table class="compare">
+              <colgroup><col style="width: 17%"><col style="width: 24%"><col style="width: 17%"><col style="width: 22%"><col style="width: 10%"><col style="width: 10%"></colgroup>
+              <tr><th>Why it is here</th><th>Account</th><th>Parent</th><th>Address</th><th class="num">Revenue</th><th class="num">AR</th></tr>
+              {% for r in p.evidence.related %}
+              <tr><td>{{ r.why }}</td>
+                  <td>{{ r.name }}<br><a href="{{ crm_link(r.account_id) }}" target="_blank" rel="noopener" class="mono id">{{ r.account_id }}</a></td>
+                  <td>{{ short(r.parent_name) }}</td>
+                  <td>{{ r.billing_street }}, {{ r.billing_city }}, {{ r.billing_state }} {{ r.billing_zip }}</td>
+                  <td class="num">{{ r.lifetime_revenue|money }}</td><td class="num">{{ r.outstanding_ar|money }}</td></tr>
+              {% endfor %}
+            </table></div>
+          </section>
+          {% endif %}
+        </div>
+
+        {% if view == 'review' %}
+        <form method="post" id="approve-form" class="decide glass">
+          {# Pressing Enter in the note field submits a form through its first button. This one only reloads the page, so Enter can never approve or reject. #}
+          <button type="submit" formmethod="get" formaction="{{ url_for('review') }}" name="p" value="{{ p.fingerprint }}" hidden tabindex="-1" aria-hidden="true"></button>
+          <input type="hidden" name="next" value="{{ next_fingerprint }}">
+          <button class="approve" type="submit" formaction="{{ url_for('approve', fingerprint=p.fingerprint) }}" id="approve-button"
+                  data-pick="{{ 'yes' if p.action == 'update' }}">Approve and write to CRM</button>
+          <input type="text" name="note" id="note" placeholder="Note for the record (optional)" aria-label="Note for the record">
+          <button class="reject" type="submit" formaction="{{ url_for('reject', fingerprint=p.fingerprint) }}">Reject</button>
+          {% if next_fingerprint %}<a class="skip" href="{{ url_for('review', view='review', p=next_fingerprint) }}">Skip for now →</a>{% endif %}
+        </form>
+        {% elif view == 'decided' %}
+        <div class="result">
+          <span class="chip {{ p.status }}">{{ p.status }}</span>
+          <span>{% if p.reviewer %}Decided by <b>{{ p.reviewer }}</b>{% endif %}{% if p.decided_at %} · <span class="mono muted">{{ p.decided_at }}</span>{% endif %}</span>
+          {% if p.decision and p.decision.left_out %}<span>Ticked: {% for f in p.decision.ticked %}{{ field_labels.get(f, f) }}{{ ', ' if not loop.last }}{% endfor %} · Left as it is: {% for f in p.decision.left_out %}{{ field_labels.get(f, f) }}{{ ', ' if not loop.last }}{% endfor %}</span>{% endif %}
+          {% if p.decision and p.decision.note %}<span>Note: “{{ p.decision.note }}”</span>{% endif %}
+          <span class="wide">{{ p.message or '' }}</span>
+        </div>
+        {% endif %}
+      </article>
+    </div>
+    {% endif %}
+
+  {% elif view == 'ledger' %}
+    <div class="banner {{ '' if ledger_check[0] else 'stop' }}"><b>{{ ledger_check[1] }}</b><span>Each decision is shown with the writes it caused. In the record they are separate entries in one chain, and each carries a hash of the one before it, so an edited entry shows. Reviewer names are typed in on this local run; in production they would come from company sign-in.</span></div>
+    {% if not groups %}
+      <div class="card empty">Nothing recorded yet. Every decision and every write to the CRM will be listed here, with who made it.</div>
+    {% else %}
+    <div class="split">
+      <nav class="queue" aria-label="Ledger">
+        <div class="find">
+          <input type="search" id="find" placeholder="Search" title="Name, reviewer or account id" aria-label="Search this list" autocomplete="off">
+          <select id="kind" aria-label="Show one type" hidden></select>
+        </div>
+        <div class="found" id="found" role="status" hidden><span></span><button type="button">Show all</button></div>
+        <div class="t-match"><div class="group"><h3>Recorded</h3><span class="n">{{ groups|length }}</span></div></div>
+        {% for g in groups %}
+        <div class="{{ 't-' ~ g.type_class if g.type_class else 't-spelling' if g.outcome == 'Carried over' else 't-match' }}">
+        <a href="{{ url_for('review', view='ledger', e=g.id) }}" class="{{ 'on' if group and g.id == group.id }}" data-kind="{{ g.outcome }}" data-find="{{ g.accounts }} {{ g.reviewer }} {{ g.type or '' }}">
+          <span class="dot" aria-hidden="true"></span>
+          <div class="subject"><span>{{ g.name }}</span><span class="mono muted">#{{ g.span }}</span></div>
+          <div class="summary">{% if g.type %}<b class="kind">{{ g.type }}</b> · {% endif %}{{ g.brief }}</div>
+        </a>
+        </div>
+        {% endfor %}
+        <div class="hint"><kbd>J</kbd> next · <kbd>K</kbd> previous · <kbd>/</kbd> find</div>
+      </nav>
+
+      {% set g = group %}
+      {% set d = g.decision %}
+      <article class="detail">
+        <div class="body">
+          <header>
+            <div class="line"><span>{% if g.type %}<span class="chip type t-{{ g.type_class }}">{{ g.type }}</span> {% endif %}<span class="chip type {{ 't-gone' if g.outcome == 'Rejected' else 't-spelling' if g.outcome == 'Carried over' else 't-match' }}">{{ g.outcome }} · {{ 'entries' if g.ids|length > 1 else 'entry' }} {{ g.span }}</span></span><span class="mono muted">{{ g.at }}</span></div>
+            <h2>{{ g.name }}</h2>
+            <p class="story">
+              {% if d %}
+                <b>{{ d.reviewer or 'Unknown reviewer' }}</b> {{ 'approved' if d.method == 'approve' else 'rejected' }} proposal
+                <a href="{{ url_for('review', view='decided', p=g.fingerprint) }}" class="mono">#{{ g.fingerprint }}</a>.
+                {% if d.note %}Their note: “{{ d.note }}”{% endif %}
+                {% if d.method == 'approve' %}
+                  {% if g.writes|length == 1 %}One write to the CRM followed.
+                  {% elif g.writes %}{{ g.writes|length }} writes to the CRM followed.
+                  {% else %}No write to the CRM is recorded for this decision.{% endif %}
+                {% else %}Nothing was written to the CRM.{% endif %}
+              {% elif g.entries[0].carried %}
+                {% set c = g.entries[0].carried %}
+                This change was made in an earlier run, on <span class="mono">{{ c.written_at }}</span>, and recorded there under “{{ c.recorded_then_as }}”.
+                <b>{{ g.entries[0].reviewer }}</b> carried the record over, so every change in the CRM has an entry here.
+              {% else %}
+                Written to the CRM for proposal <span class="mono">#{{ g.fingerprint }}</span>.
+              {% endif %}
+            </p>
+          </header>
+
+          {% if d and d.rows %}
+          <section class="block">
+            <h3>The decision · entry {{ d.id }}</h3>
+            <div class="scroll"><table class="compare before-after">
+              <colgroup><col class="c-label"><col><col><col class="c-mark"></colgroup>
+              <tr><th></th><th>Value then</th>
+                  <th>Proposed{% if d.account_id %}<a href="{{ crm_link(d.account_id) }}" target="_blank" rel="noopener">{{ d.account_id }}</a>{% endif %}</th><th></th></tr>
+              {% for row in d.rows %}
+              <tr><td class="k">{{ row.label }}</td><td>{{ row.before }}</td><td>{{ row.after }}</td>
+                  <td class="m"><span class="mark {{ 'same' if row.outcome in ('ticked', 'approved') else 'kept' }}">{{ row.outcome }}</span></td></tr>
+              {% endfor %}
+            </table></div>
+          </section>
+          {% endif %}
+          {% if d and d.new_account %}
+          <section class="block">
+            <h3>New account in the proposal</h3>
+            <table class="plain">
+              {% for field, value in d.new_account.items() %}
+              <tr><td class="k">{{ field_labels.get(field, field) }}</td><td>{{ show(field, value) }}</td></tr>
+              {% endfor %}
+            </table>
+          </section>
+          {% endif %}
+
+          {% for w in g.writes %}
+          <section class="block">
+            <h3>{{ 'New account created in the CRM' if w.created else 'Written to the CRM' }} · entry {{ w.id }} · {{ w.carried.written_at if w.carried else w.at }}</h3>
+            <div class="scroll"><table class="compare before-after">
+              <colgroup><col class="c-label"><col><col><col class="c-mark"></colgroup>
+              <tr><th></th><th>Before</th>
+                  <th>After{% if w.account_id %}<a href="{{ crm_link(w.account_id) }}" target="_blank" rel="noopener">{{ w.account_id }}</a>{% endif %}</th><th></th></tr>
+              {% for row in w.rows %}
+              <tr><td class="k">{{ row.label }}</td><td>{{ row.before }}</td>
+                  <td><span class="{{ 'after' if not w.created }}">{{ row.after }}</span></td><td></td></tr>
+              {% endfor %}
+            </table></div>
+          </section>
+          {% endfor %}
+
+          <section class="block">
+            <h3>Proof</h3>
+            <div class="scroll"><table class="compare">
+              <colgroup><col class="c-label"><col></colgroup>
+              {% for e in g.entries %}
+              <tr><th colspan="2">Entry {{ e.id }} · {{ 'decision' if e.kind == 'decision' else 'carried over' if e.carried else 'write' }} · {{ e.at }}</th></tr>
+              <tr><td class="k">{{ 'Carried over by' if e.carried else 'Reviewer' }}</td><td>{{ e.reviewer or '—' }}</td></tr>
+              {% if e.carried %}
+              <tr><td class="k">From</td><td>{{ e.carried.source }}</td></tr>
+              <tr><td class="k">Hash of the original entry</td><td class="mono">{{ e.carried.original_hash }}</td></tr>
+              {% endif %}
+              {% if e.kind in ('write', 'carried') %}<tr><td class="k">Sent to the CRM</td><td class="mono">{{ e.method }} {{ e.sent }}</td></tr>{% endif %}
+              <tr><td class="k">Hash of this entry</td><td class="mono">{{ e.hash }}</td></tr>
+              <tr><td class="k">Hash before it</td><td class="mono">{{ e.prev_hash or 'first entry' }}</td></tr>
+              {% endfor %}
+            </table></div>
+          </section>
+        </div>
+      </article>
+    </div>
+    {% endif %}
+  {% endif %}
+
+</main>
+<script>
+  // One click, one write: a submitted form cannot be sent a second time.
+  document.querySelectorAll("form").forEach(function (form) {
+    form.addEventListener("submit", function () {
+      setTimeout(function () { form.querySelectorAll("button").forEach(function (button) { button.disabled = true; }); }, 0);
+    });
+  });
+  // A result banner can be closed. Good news leaves by itself; a failed or unconfirmed write stays until closed.
+  document.querySelectorAll(".banner .close").forEach(function (button) {
+    var banner = button.parentNode, timer = null;
+    function leave() {
+      banner.classList.add("leaving");
+      window.setTimeout(function () { banner.remove(); }, 380);
+    }
+    button.addEventListener("click", leave);
+    if (banner.hasAttribute("data-fades") && !banner.hasAttribute("data-result")) {
+      timer = window.setTimeout(leave, 10000);
+      banner.addEventListener("mouseenter", function () { window.clearTimeout(timer); });
+      banner.addEventListener("focusin", function () { window.clearTimeout(timer); });
+    }
+  });
+  // The result of a decision comes up in the middle of the page, over a blur. Good news leaves after
+  // three seconds, or on a click or key. A failed, blocked or unconfirmed write stays until it is
+  // closed, and then goes back to the top of the page, where it stays in view.
+  (function () {
+    var result = document.querySelector(".banner[data-result]");
+    if (!result) return;
+    var good = result.hasAttribute("data-fades"), home = result.parentNode, after = result.nextSibling, gone = false, timer = null;
+    var veil = document.createElement("div"), foot = document.createElement("div"), clock = document.createElement("span");
+    veil.className = "veil"; foot.className = "foot"; clock.className = "clock";
+    foot.textContent = good ? "Click anywhere to continue." : "This needs your attention. Click anywhere to close it; it stays at the top of the page.";
+    result.appendChild(foot);
+    if (good) result.appendChild(clock);
+    veil.appendChild(result);
+    document.body.appendChild(veil);
+    function leave() {
+      if (gone) return;
+      gone = true;
+      window.clearTimeout(timer);
+      veil.classList.add("leaving");
+      window.setTimeout(function () {
+        if (!good) { foot.remove(); home.insertBefore(result, after); }
+        veil.remove();
+      }, 300);
+    }
+    veil.addEventListener("click", function (event) { if (!event.target.closest("a")) leave(); });
+    document.addEventListener("keydown", function (event) { if (event.key === "Escape" || event.key === "Enter") leave(); });
+    if (good) {
+      timer = window.setTimeout(leave, 3000);
+      result.addEventListener("mouseenter", function () { window.clearTimeout(timer); });
+      result.addEventListener("mouseleave", function () { if (!gone) timer = window.setTimeout(leave, 1200); });
+    }
+  })();
+  // The banner belongs to the action just taken: a reload or a copied link does not show it again.
+  (function () {
+    var here = new URL(window.location.href);
+    if (!here.searchParams.has("done")) return;
+    here.searchParams.delete("done");
+    window.history.replaceState(null, "", here.pathname + here.search);
+  })();
+  // Enter in a text field never decides anything. Only a click on Approve or Reject does.
+  document.querySelectorAll("#note").forEach(function (field) {
+    field.addEventListener("keydown", function (event) { if (event.key === "Enter") event.preventDefault(); });
+  });
+  // The page follows the tick boxes: the row, the tag in the comparison table, and the Approve button.
+  var ticks = Array.prototype.slice.call(document.querySelectorAll("input.tick"));
+  var approve = document.getElementById("approve-button");
+  function followTicks() {
+    var on = {};
+    ticks.forEach(function (tick) {
+      on[tick.value] = tick.checked;
+      tick.closest("li").classList.toggle("off", !tick.checked);
+    });
+    document.querySelectorAll("tr[data-fields]").forEach(function (row) {
+      var mark = row.querySelector(".mark");
+      var fields = row.getAttribute("data-fields").split(" ").filter(function (name) { return name in on; });
+      if (!mark || !fields.length) return;
+      var will = fields.some(function (name) { return on[name]; });
+      mark.className = "mark " + (will ? "change" : "kept");
+      mark.textContent = will ? "will change" : "differs · kept";
+    });
+    if (approve && approve.getAttribute("data-pick") === "yes") {
+      var count = ticks.filter(function (tick) { return tick.checked; }).length;
+      approve.disabled = count === 0;
+      approve.textContent = count === 0 ? "Tick a change to approve"
+        : count === ticks.length ? "Approve and write to CRM"
+        : "Approve " + count + " of " + ticks.length + " and write to CRM";
+    }
+  }
+  ticks.forEach(function (tick) {
+    tick.addEventListener("change", followTicks);
+    tick.closest("li").addEventListener("click", function (event) {
+      if (event.target.closest("input, label, a") || String(window.getSelection())) return;   // selecting text is not a tick
+      tick.checked = !tick.checked; followTicks();
+    });
+  });
+  followTicks();
+  // The glass pill under the selected tab slides in from the tab that was selected on the page before.
+  (function () {
+    var tabs = document.querySelector(".tabs"), current = tabs && tabs.querySelector("a.on");
+    if (!current) return;
+    var pill = document.createElement("span");
+    pill.className = "pill"; pill.setAttribute("aria-hidden", "true");
+    tabs.insertBefore(pill, tabs.firstChild);
+    tabs.classList.add("sliding");
+    function put(box) {
+      pill.style.width = box.w + "px"; pill.style.height = box.h + "px";
+      pill.style.transform = "translate(" + box.x + "px, " + box.y + "px)";
+    }
+    function here() { return { name: current.getAttribute("href"), x: current.offsetLeft, y: current.offsetTop, w: current.offsetWidth, h: current.offsetHeight }; }
+    var now = here(), before = null;
+    try { before = JSON.parse(window.sessionStorage.getItem("tab-pill")); } catch (error) {}
+    try { window.sessionStorage.setItem("tab-pill", JSON.stringify(now)); } catch (error) {}
+    if (before && before.name !== now.name) {
+      put(before);
+      pill.getBoundingClientRect();
+      pill.classList.add("moving");
+      put(now);
+      window.setTimeout(function () { pill.classList.remove("moving"); }, 800);
+    } else {
+      put(now);
+    }
+    function settle() {
+      put(here());
+      try { window.sessionStorage.setItem("tab-pill", JSON.stringify(here())); } catch (error) {}
+    }
+    if (window.ResizeObserver) {
+      var watch = new ResizeObserver(settle);
+      watch.observe(tabs);
+      tabs.querySelectorAll("a").forEach(function (tab) { watch.observe(tab); });
+    }
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(settle);
+    window.addEventListener("resize", settle);
+  })();
+  // Find and filter the list. It only hides rows on this page; nothing is sent or stored.
+  var find = document.getElementById("find"), kind = document.getElementById("kind"), found = document.getElementById("found");
+  var allRows = Array.prototype.slice.call(document.querySelectorAll(".queue a"));
+  function shownRows() { return allRows.filter(function (row) { return row.offsetParent !== null; }); }
+  function filterList() {
+    var words = find.value.toLowerCase().split(/\s+/).filter(Boolean), type = kind.value;
+    allRows.forEach(function (row) {
+      var text = (row.textContent + " " + row.getAttribute("data-kind") + " " + row.getAttribute("data-find")).toLowerCase();
+      row.hidden = (type && row.getAttribute("data-kind") !== type) || !words.every(function (word) { return text.indexOf(word) !== -1; });
+    });
+    document.querySelectorAll(".queue > div").forEach(function (box) {
+      var rows = Array.prototype.slice.call(box.querySelectorAll("a"));
+      if (!rows.length) return;
+      var left = rows.filter(function (row) { return !row.hidden; }).length, count = box.querySelector(".group .n");
+      box.hidden = left === 0;
+      if (count) count.textContent = left === rows.length ? rows.length : left + " of " + rows.length;
+    });
+    var left = allRows.filter(function (row) { return !row.hidden; }).length, filtering = words.length > 0 || type !== "";
+    found.hidden = !filtering;
+    find.closest(".queue").classList.toggle("filtering", filtering);
+    found.querySelector("span").textContent = left === 0 ? "Nothing matches." : left + " of " + allRows.length + " shown";
+  }
+  if (find) {
+    var kinds = [];
+    allRows.forEach(function (row) { var name = row.getAttribute("data-kind"); if (kinds.indexOf(name) === -1) kinds.push(name); });
+    if (kinds.length > 1) {
+      kind.add(new Option("All types", ""));
+      kinds.forEach(function (name) {
+        var count = allRows.filter(function (row) { return row.getAttribute("data-kind") === name; }).length;
+        kind.add(new Option(name + " (" + count + ")", name));
+      });
+      kind.hidden = false;
+    }
+    // The chosen type stays on while moving between items in this browser tab.
+    var memory = "type-filter:" + (new URLSearchParams(window.location.search).get("view") || "review");
+    function remember() { try { window.sessionStorage.setItem(memory, kind.value); } catch (error) {} }
+    try { var kept = window.sessionStorage.getItem(memory); if (kept && kinds.indexOf(kept) !== -1) kind.value = kept; } catch (error) {}
+    find.addEventListener("input", filterList);
+    kind.addEventListener("change", function () { remember(); filterList(); });
+    found.querySelector("button").addEventListener("click", function () { find.value = ""; kind.value = ""; remember(); filterList(); find.focus(); });
+    find.addEventListener("keydown", function (event) {
+      if (event.key === "Enter" && shownRows()[0]) window.location = shownRows()[0].href;
+      if (event.key === "Escape") { find.value = ""; filterList(); }
+    });
+    var bar = find.parentNode;
+    function measureBar() { bar.parentNode.style.setProperty("--find-h", bar.offsetHeight + "px"); }
+    measureBar();
+    if (window.ResizeObserver) new ResizeObserver(measureBar).observe(bar);
+    if (kind.value) filterList();
+  }
+  // Type groups start closed, so the whole list fits on one screen. Open are: the group of the item
+  // on screen, and any group the reviewer opened by a click on its heading.
+  (function () {
+    var key = "opened-groups:" + (new URLSearchParams(window.location.search).get("view") || "review"), opened = [];
+    try { opened = JSON.parse(window.sessionStorage.getItem(key)) || []; } catch (error) {}
+    function keep() { try { window.sessionStorage.setItem(key, JSON.stringify(opened)); } catch (error) {} }
+    document.querySelectorAll(".queue > div").forEach(function (box) {
+      var head = box.querySelector(".group"), first = box.querySelector("a");
+      if (!head || !first) return;
+      var name = first.getAttribute("data-kind");
+      function show(open) {
+        box.classList.toggle("closed", !open);
+        head.setAttribute("aria-expanded", open ? "true" : "false");
+      }
+      function toggle() {
+        var open = box.classList.contains("closed");
+        show(open);
+        opened = opened.filter(function (other) { return other !== name; });
+        if (open) opened.push(name);
+        keep();
+      }
+      head.classList.add("fold"); head.setAttribute("role", "button"); head.setAttribute("tabindex", "0");
+      show(opened.indexOf(name) !== -1 || box.querySelector("a.on") !== null);
+      head.addEventListener("click", toggle);
+      head.addEventListener("keydown", function (event) {
+        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); toggle(); }
+      });
+    });
+  })();
+  // J and K move through the queue, / jumps to the search box. No key approves or rejects.
+  document.addEventListener("keydown", function (event) {
+    if (event.target.matches("input, textarea, select") || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === "/" && find) { event.preventDefault(); find.focus(); return; }
+    var rows = allRows.filter(function (row) { return !row.hidden; });  // a closed group opens when J or K lands in it
+    var at = rows.findIndex(function (row) { return row.classList.contains("on"); });
+    var to = event.key === "j" ? rows[at + 1] : event.key === "k" ? rows[at - 1] : null;
+    if (to) window.location = to.href;
+  });
+  // Keep the selected row in view inside the queue, without moving the page.
+  var queue = document.querySelector(".queue"), current = document.querySelector(".queue a.on");
+  if (queue && current) {
+    queue.scrollTop += current.getBoundingClientRect().top - queue.getBoundingClientRect().top - queue.clientHeight / 2;
+  }
+</script>
+</body>
+</html>

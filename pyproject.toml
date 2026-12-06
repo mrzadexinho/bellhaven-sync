@@ -1,0 +1,19 @@
+[project]
+name = "bellhaven-sync"
+version = "0.1.0"
+description = "Keeps Bellhaven facility ownership in the CRM in line with the Bellhaven website. Proposes changes; a reviewer approves each one."
+requires-python = ">=3.12"
+dependencies = [
+    "requests>=2.31",
+    "beautifulsoup4>=4.12",
+    "flask>=3.0",
+    "python-dotenv>=1.0",
+    "mcp>=2.3.0",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
